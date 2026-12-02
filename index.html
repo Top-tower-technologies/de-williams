@@ -76,6 +76,188 @@
   }
 </style>
 
+
+
+<style>
+  #xm-lights, #xm-snow, .xm-tree, #xm-greet { pointer-events: none; }
+
+  /* ---------- Fairy lights (fine wire + tiny warm bulbs) ---------- */
+  #xm-lights { position: fixed; top: 0; left: 0; width: 100%; height: 34px; z-index: 99995; }
+  #xm-lights svg { position: absolute; top: 0; left: 0; overflow: visible; }
+  #xm-lights path { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: 1; }
+  .xm-bulb {
+    position: absolute; width: 4px; height: 6px; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+    background: var(--c); box-shadow: 0 0 6px 1px var(--c), 0 0 14px 3px rgba(255, 190, 110, .35);
+    animation: xm-twinkle var(--d) ease-in-out var(--o) infinite;
+  }
+  @keyframes xm-twinkle { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
+  /* ---------- Pine trees ---------- */
+  .xm-tree { position: fixed; bottom: -6px; z-index: 99994; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); }
+  .xm-tree.l { left: 18px; } .xm-tree.r { right: 18px; }
+  .xm-tree .tl { fill: #ffe2b0; animation: xm-twinkle var(--d, 3s) ease-in-out var(--o, 0s) infinite; }
+  .xm-tree .star { fill: #f3d9a4; filter: drop-shadow(0 0 4px rgba(255, 215, 140, .9)); }
+  @media (max-width: 700px) { .xm-tree.sm { display: none; } .xm-tree.lg { width: 72px; } }
+
+  /* ---------- Snow ---------- */
+  #xm-snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 99996; }
+
+  /* ---------- Greeting (fades away by itself) ---------- */
+  #xm-greet {
+    position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%);
+    font: italic 15px/1 Georgia, 'Times New Roman', serif; letter-spacing: .14em; white-space: nowrap;
+    color: #f3d9a4; padding: 11px 24px; z-index: 99997;
+    background: rgba(10, 26, 20, .72); border: 1px solid rgba(243, 217, 164, .35);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    animation: xm-fade 1.2s ease 1s both, xm-out 1.2s ease 8s forwards;
+  }
+  @keyframes xm-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes xm-out { to { opacity: 0; visibility: hidden; } }
+
+  /* ---------- Toggle ---------- */
+  #xm-toggle {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 99998;
+    width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 16px; line-height: 1;
+    color: #f3d9a4; background: rgba(10, 26, 20, .78); border: 1px solid rgba(243, 217, 164, .45);
+  }
+  #xm-toggle:hover { background: rgba(20, 50, 38, .9); }
+
+  @media (prefers-reduced-motion: reduce) { .xm-bulb, .xm-tree .tl { animation: none; opacity: 1; } #xm-greet { animation: none; } }
+</style>
+
+<div id="xm-lights" aria-hidden="true"></div>
+<canvas id="xm-snow" aria-hidden="true"></canvas>
+<div id="xm-trees"></div>
+<div id="xm-greet">Season’s Greetings</div>
+<button id="xm-toggle" type="button" title="Toggle festive theme" aria-label="Toggle festive theme">&#10052;&#xFE0E;</button>
+
+<script>
+(function () {
+  var CONFIG = {
+    autoDates: true,   // show only Dec 1 – Jan 5
+    trees: true,       // pine trees in the bottom corners
+    greeting: true,    // "Season's Greetings" that fades after a few seconds
+    snow: 70,          // total flakes (lower = lighter on phones)
+    storageKey: 'xmasThemeElegant'
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var lightsEl = $('xm-lights'), canvas = $('xm-snow'), treesEl = $('xm-trees'),
+      greet = $('xm-greet'), toggle = $('xm-toggle'), ctx = canvas.getContext('2d');
+  var W = 0, H = 0, raf = null, flakes = [], sprite = null;
+
+  function inSeason() { var d = new Date(); return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 5); }
+  function getPref() { try { return localStorage.getItem(CONFIG.storageKey); } catch (e) { return null; } }
+  function setPref(v) { try { localStorage.setItem(CONFIG.storageKey, v); } catch (e) {} }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  /* ---------- Fairy lights ---------- */
+  function buildLights() {
+    var w = window.innerWidth, n = Math.max(2, Math.round(w / 170)), segW = w / n, sag = 20, html = '', d = 'M0,0';
+    for (var i = 0; i < n; i++) {
+      var x0 = i * segW, cx = x0 + segW / 2, x1 = x0 + segW;
+      d += ' Q' + cx + ',' + (sag * 2) + ' ' + x1 + ',0';
+      for (var k = 0; k < 5; k++) {
+        var t = (k + 0.5) / 5, x = x0 + t * segW, y = 2 * (1 - t) * t * (sag * 2);
+        var c = Math.random() < .75 ? '#ffe2b0' : (Math.random() < .6 ? '#ffc46b' : '#fff4dc');
+        html += '<i class="xm-bulb" style="left:' + (x - 2).toFixed(1) + 'px;top:' + y.toFixed(1) + 'px;--c:' + c +
+                ';--d:' + rnd(2.4, 5).toFixed(1) + 's;--o:-' + rnd(0, 5).toFixed(1) + 's"></i>';
+      }
+    }
+    lightsEl.innerHTML = '<svg width="' + w + '" height="' + (sag + 4) + '"><path d="' + d + '"/></svg>' + html;
+  }
+
+  /* ---------- Pine trees (inline SVG) ---------- */
+  var TREE_LIGHTS = [[50,36],[40,54],[60,56],[50,66],[36,84],[64,82],[26,98],[74,98],[50,98],[30,118],[70,118],[18,132],[82,132],[50,126]];
+  function treeSVG(width, cls) {
+    var dots = TREE_LIGHTS.map(function (p) {
+      return '<circle class="tl" cx="' + p[0] + '" cy="' + p[1] + '" r="1.9" style="--d:' + rnd(2, 4.5).toFixed(1) + 's;--o:-' + rnd(0, 4).toFixed(1) + 's"/>';
+    }).join('');
+    return '<svg class="xm-tree ' + cls + '" width="' + width + '" viewBox="0 0 100 158" aria-hidden="true">' +
+      '<rect x="44" y="138" width="12" height="18" fill="#2b1d14"/>' +
+      '<polygon points="50,66 95,138 5,138" fill="#0f4030"/>' +
+      '<polygon points="50,38 86,102 14,102" fill="#145038"/>' +
+      '<polygon points="50,14 78,66 22,66" fill="#1a5c43"/>' +
+      dots +
+      '<polygon class="star" points="50,3 52.4,9.6 59,9.6 53.8,13.6 55.8,20 50,16.2 44.2,20 46.2,13.6 41,9.6 47.6,9.6"/></svg>';
+  }
+  function buildTrees() {
+    treesEl.innerHTML = CONFIG.trees
+      ? treeSVG(132, 'l lg') + treeSVG(86, 'l sm" style="left:128px;opacity:.9') +
+        treeSVG(132, 'r lg') + treeSVG(86, 'r sm" style="right:128px;opacity:.9')
+      : '';
+  }
+
+  /* ---------- Snow: soft depth dots + a few fine crystals ---------- */
+  function makeSprite() {
+    var s = document.createElement('canvas'); s.width = s.height = 32;
+    var g = s.getContext('2d'), grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(.4, 'rgba(255,255,255,.55)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 32, 32); return s;
+  }
+  function crystal(x, y, r, rot, a) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+    ctx.strokeStyle = 'rgba(255,255,255,' + a + ')'; ctx.lineWidth = .8; ctx.beginPath();
+    for (var k = 0; k < 6; k++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.moveTo(0, 0); ctx.lineTo(0, r);
+      ctx.moveTo(0, r * .55); ctx.lineTo(r * .22, r * .82);
+      ctx.moveTo(0, r * .55); ctx.lineTo(-r * .22, r * .82);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+  function newFlake(top) {
+    var z = rnd(.25, 1), crys = Math.random() < .14;
+    return { x: rnd(0, W), y: top ? rnd(-H, 0) : rnd(0, H), z: z, crys: crys,
+             r: crys ? rnd(4, 8) * (.6 + z * .6) : rnd(2.5, 9) * z,
+             v: rnd(.25, .7) + z * .7, ph: rnd(0, 6.28), rot: rnd(0, 6.28), spin: rnd(-.006, .006) };
+  }
+  function loop() {
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.ph += .008; f.y += f.v; f.x += Math.sin(f.ph) * .35 * f.z + .12; f.rot += f.spin;
+      if (f.y > H + 12) { f.y = -12; f.x = rnd(0, W); }
+      if (f.x > W + 12) f.x = -12;
+      if (f.crys) crystal(f.x, f.y, f.r, f.rot, .35 + f.z * .4);
+      else { ctx.globalAlpha = .25 + f.z * .55; ctx.drawImage(sprite, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2); }
+    }
+    ctx.globalAlpha = 1;
+    raf = requestAnimationFrame(loop);
+  }
+  function startSnow() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    sprite = sprite || makeSprite(); resize(); flakes = [];
+    for (var i = 0; i < CONFIG.snow; i++) flakes.push(newFlake(false));
+    cancelAnimationFrame(raf); loop();
+  }
+  function stopSnow() { cancelAnimationFrame(raf); ctx.clearRect(0, 0, W, H); }
+
+  /* ---------- On / off ---------- */
+  var isOn = false;
+  function setTheme(on) {
+    isOn = on;
+    lightsEl.style.display = canvas.style.display = treesEl.style.display = on ? '' : 'none';
+    greet.style.display = on && CONFIG.greeting ? '' : 'none';
+    if (on) { buildLights(); buildTrees(); startSnow(); } else stopSnow();
+    setPref(on ? 'on' : 'off');
+  }
+  toggle.addEventListener('click', function () { setTheme(!isOn); });
+  window.addEventListener('resize', function () { if (isOn) { buildLights(); resize(); } });
+
+  var pref = getPref();
+  var on = pref ? pref === 'on' : (CONFIG.autoDates ? inSeason() : true);
+  setTheme(on);
+  if (!on && !pref) toggle.style.display = 'none'; // out of season: hide the toggle
+})();
+</script>
+
+<!-- ========== END ELEGANT CHRISTMAS THEME ========== -->
+
+
+
+
 <script>
   // Show popup when page loads
   window.onload = function() {
